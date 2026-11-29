@@ -1,0 +1,639 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>Undergraduate Skills — Jimmy Taiwo</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <style>
+      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
+
+      :root {
+        --bg: #f7f5f1;
+        --surface: #ffffff;
+        --surface-2: #efede7;
+        --ink: #1c2333;
+        --ink-soft: #4a5468;
+        --line: #ddd8cc;
+        --navy: #1e3a5f;
+        --navy-ink: #ffffff;
+        --gold: #b07d1e;
+        --gold-soft: #f3e8cf;
+        --green: #2e6b3e;
+        --green-soft: #e2efe4;
+        --amber: #8a5a12;
+        --amber-soft: #f6ecd4;
+        --chip-bg: #eef1f6;
+        --chip-ink: #2c3a55;
+        --shadow: 0 1px 3px rgba(28, 35, 51, 0.08);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #14171d;
+          --surface: #1d212b;
+          --surface-2: #232833;
+          --ink: #e8eaf0;
+          --ink-soft: #a7b0c2;
+          --line: #333a49;
+          --navy: #7fa8d9;
+          --navy-ink: #101623;
+          --gold: #d9a94e;
+          --gold-soft: #3a3120;
+          --green: #8fce9f;
+          --green-soft: #24382a;
+          --amber: #e0b56a;
+          --amber-soft: #3a3120;
+          --chip-bg: #2a3040;
+          --chip-ink: #c9d4e8;
+          --shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+        }
+      }
+
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: "Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+      .wrap { max-width: 880px; margin: 0 auto; padding: 0 20px 64px; }
+
+      /* ---------- Profile header ---------- */
+      header.profile {
+        background: var(--navy);
+        color: var(--navy-ink);
+        margin: 0 -20px;
+        padding: 36px 20px 30px;
+      }
+      @media (prefers-color-scheme: dark) {
+        header.profile { background: #1b2a42; color: #e8eef7; }
+      }
+      .profile-inner { max-width: 840px; margin: 0 auto; }
+      .profile h1 {
+        font-family: "Source Serif 4", Georgia, serif;
+        font-size: clamp(1.9rem, 5vw, 2.6rem);
+        font-weight: 700;
+        margin: 0 0 6px;
+        letter-spacing: -0.01em;
+      }
+      .profile .degree {
+        font-size: 1.05rem;
+        font-weight: 600;
+        margin: 0;
+      }
+      .profile .school {
+        margin: 2px 0 0;
+        opacity: 0.85;
+        font-size: 0.98rem;
+      }
+      .profile-actions { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+      .linkedin-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        padding: 10px 18px;
+        background: #ffffff;
+        color: #0a66c2;
+        font-weight: 700;
+        font-size: 0.95rem;
+        text-decoration: none;
+        border-radius: 6px;
+      }
+      .linkedin-btn:hover { background: #e8f1fb; }
+      .linkedin-btn svg { flex: none; }
+      .profile-note {
+        font-size: 0.88rem;
+        opacity: 0.85;
+        max-width: 34rem;
+        margin: 0;
+      }
+
+      /* ---------- Stats ---------- */
+      .stats {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 12px;
+        margin: 24px 0 8px;
+      }
+      .stat {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 14px 16px;
+        box-shadow: var(--shadow);
+      }
+      .stat .num {
+        font-family: "Source Serif 4", Georgia, serif;
+        font-size: 1.7rem;
+        font-weight: 700;
+        line-height: 1.1;
+      }
+      .stat .lbl { font-size: 0.82rem; color: var(--ink-soft); margin-top: 2px; }
+      @media (max-width: 560px) {
+        .stats { grid-template-columns: repeat(2, 1fr); }
+      }
+
+      /* ---------- Filters ---------- */
+      .filters {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 22px 0 4px;
+      }
+      .filters button {
+        min-height: 40px;
+        padding: 8px 16px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        background: var(--surface);
+        color: var(--ink);
+        font: inherit;
+        font-size: 0.9rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .filters button[aria-pressed="true"] {
+        background: var(--navy);
+        border-color: var(--navy);
+        color: var(--navy-ink);
+      }
+      @media (prefers-color-scheme: dark) {
+        .filters button[aria-pressed="true"] { color: #101623; }
+      }
+
+      /* ---------- Sections & course cards ---------- */
+      section.group { margin-top: 34px; }
+      section.group[hidden] { display: none; }
+      .group-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 4px 12px;
+        border-bottom: 2px solid var(--ink);
+        padding-bottom: 8px;
+        margin-bottom: 16px;
+      }
+      .group-head h2 { white-space: nowrap; }
+      .group-head h2 {
+        font-family: "Source Serif 4", Georgia, serif;
+        font-size: 1.45rem;
+        font-weight: 700;
+        margin: 0;
+      }
+      .group-head .count { color: var(--ink-soft); font-size: 0.9rem; }
+      .group-head .status-note { margin-left: auto; font-size: 0.85rem; color: var(--ink-soft); text-align: right; }
+      @media (max-width: 560px) {
+        .group-head .status-note { margin-left: 0; text-align: left; flex-basis: 100%; }
+      }
+
+      .course {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        box-shadow: var(--shadow);
+        padding: 18px 20px;
+        margin-bottom: 12px;
+      }
+      .course-top {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        gap: 8px 14px;
+      }
+      .course-code {
+        font-weight: 700;
+        font-size: 0.95rem;
+        letter-spacing: 0.02em;
+        white-space: nowrap;
+      }
+      .course-title {
+        font-family: "Source Serif 4", Georgia, serif;
+        font-size: 1.18rem;
+        font-weight: 600;
+        margin: 0;
+        flex: 1 1 220px;
+      }
+      .grade {
+        margin-left: auto;
+        font-weight: 700;
+        font-size: 0.92rem;
+        padding: 4px 12px;
+        border-radius: 999px;
+        white-space: nowrap;
+      }
+      .grade-a { background: var(--green-soft); color: var(--green); }
+      .grade-b { background: var(--chip-bg); color: var(--chip-ink); }
+      .grade-c { background: var(--amber-soft); color: var(--amber); }
+      .grade-ip { background: var(--gold-soft); color: var(--amber); }
+      .grade-plan { background: var(--surface-2); color: var(--ink-soft); }
+      .course-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 18px;
+        color: var(--ink-soft);
+        font-size: 0.88rem;
+        margin-top: 6px;
+      }
+      .skills-label {
+        font-size: 0.78rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.07em;
+        color: var(--ink-soft);
+        margin: 14px 0 8px;
+      }
+      .skills { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 7px; }
+      .skills li {
+        background: var(--chip-bg);
+        color: var(--chip-ink);
+        font-size: 0.88rem;
+        font-weight: 500;
+        padding: 5px 12px;
+        border-radius: 999px;
+      }
+      .course.pending .skills li {
+        background: var(--surface-2);
+        color: var(--ink-soft);
+        border: 1px dashed var(--line);
+      }
+
+      /* ---------- Skills summary ---------- */
+      .summary-box {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        box-shadow: var(--shadow);
+        padding: 20px;
+        margin-top: 40px;
+      }
+      .summary-box h2 {
+        font-family: "Source Serif 4", Georgia, serif;
+        font-size: 1.3rem;
+        margin: 0 0 4px;
+      }
+      .summary-box p { color: var(--ink-soft); font-size: 0.92rem; margin: 0 0 14px; }
+
+      footer {
+        margin-top: 36px;
+        color: var(--ink-soft);
+        font-size: 0.88rem;
+        border-top: 1px solid var(--line);
+        padding-top: 16px;
+      }
+      footer a { color: var(--navy); font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+
+      <header class="profile">
+        <div class="profile-inner">
+          <h1>Jimmy Taiwo</h1>
+          <p class="degree">B.S. Computer Information Systems — Undergraduate Skills</p>
+          <p class="school">Metropolitan State University</p>
+          <div class="profile-actions">
+            <a class="linkedin-btn" href="https://www.linkedin.com/in/jimmytaiwo" target="_blank" rel="noopener">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#0a66c2" aria-hidden="true"><path d="M20.45 20.45h-3.55v-5.57c0-1.33-.03-3.04-1.85-3.04-1.86 0-2.14 1.45-2.14 2.94v5.67H9.35V9h3.41v1.56h.05c.47-.9 1.63-1.85 3.36-1.85 3.6 0 4.27 2.37 4.27 5.45v6.29zM5.34 7.43a2.06 2.06 0 1 1 0-4.12 2.06 2.06 0 0 1 0 4.12zM7.12 20.45H3.55V9h3.57v11.45z"/></svg>
+              View my LinkedIn profile
+            </a>
+            <p class="profile-note">Skills below are drawn from my Metropolitan State University transcript. This page links out to LinkedIn — it isn't a live sync, since LinkedIn doesn't offer a way for a personal page to pull profile data directly.</p>
+          </div>
+        </div>
+      </header>
+
+      <div class="stats" aria-label="Transcript summary">
+        <div class="stat"><div class="num">15</div><div class="lbl">Courses listed</div></div>
+        <div class="stat"><div class="num">60</div><div class="lbl">Total credits</div></div>
+        <div class="stat"><div class="num">11</div><div class="lbl">Courses completed</div></div>
+        <div class="stat"><div class="num">44</div><div class="lbl">Credits completed</div></div>
+      </div>
+
+      <div class="filters" role="group" aria-label="Filter courses by status">
+        <button type="button" data-filter="all" aria-pressed="true">All courses</button>
+        <button type="button" data-filter="completed" aria-pressed="false">Completed</button>
+        <button type="button" data-filter="inprogress" aria-pressed="false">In progress</button>
+        <button type="button" data-filter="planned" aria-pressed="false">Planned</button>
+      </div>
+
+      <!-- ============ COMPLETED ============ -->
+      <section class="group" data-group="completed" aria-labelledby="h-completed">
+        <div class="group-head">
+          <h2 id="h-completed">Completed courses</h2>
+          <span class="count">11 courses · 44 credits</span>
+        </div>
+
+        <article class="course">
+          <div class="course-top">
+            <span class="course-code">MATH 115</span>
+            <h3 class="course-title">College Algebra</h3>
+            <span class="grade grade-b">Grade B+</span>
+          </div>
+          <div class="course-meta"><span>Spring 2020</span><span>4.0 credits</span></div>
+          <p class="skills-label">Skills attained</p>
+          <ul class="skills">
+            <li>Algebraic problem-solving</li>
+            <li>Functions and equations</li>
+            <li>Quantitative reasoning</li>
+          </ul>
+        </article>
+
+        <article class="course">
+          <div class="course-top">
+            <span class="course-code">ICS 141</span>
+            <h3 class="course-title">Problem Solving Programming</h3>
+            <span class="grade grade-b">Grade B+</span>
+          </div>
+          <div class="course-meta"><span>Spring 2023</span><span>4.0 credits</span></div>
+          <p class="skills-label">Skills attained</p>
+          <ul class="skills">
+            <li>Programming fundamentals</li>
+            <li>Algorithmic problem-solving</li>
+            <li>Writing and debugging code</li>
+          </ul>
+        </article>
+
+        <article class="course">
+          <div class="course-top">
+            <span class="course-code">MATH 215</span>
+            <h3 class="course-title">Discrete Mathematics</h3>
+            <span class="grade grade-c">Grade C−</span>
+          </div>
+          <div class="course-meta"><span>Spring 2023</span><span>4.0 credits</span></div>
+          <p class="skills-label">Skills attained</p>
+          <ul class="skills">
+            <li>Logic</li>
+            <li>Sets and combinatorics</li>
+            <li>Mathematical reasoning and proofs</li>
+          </ul>
+        </article>
+
+        <article class="course">
+          <div class="course-top">
+            <span class="course-code">ICS 225</span>
+            <h3 class="course-title">Web Design / Implementation</h3>
+            <span class="grade grade-c">Grade C−</span>
+          </div>
+          <div class="course-meta"><span>Fall 2023</span><span>4.0 credits</span></div>
+          <p class="skills-label">Skills attained</p>
+          <ul class="skills">
+            <li>HTML</li>
+            <li>CSS and JavaScript</li>
+            <li>Web page design and implementation</li>
+          </ul>
+        </article>
+
+        <article class="course">
+          <div class="course-top">
+            <span class="course-code">STAT 201</span>
+            <h3 class="course-title">Statistics I</h3>
+            <span class="grade grade-b">Grade B−</span>
+          </div>
+          <div class="course-meta"><span>Fall 2023</span><span>4.0 credits</span></div>
+          <p class="skills-label">Skills attained</p>
+          <ul class="skills">
+            <li>Descriptive statistics</li>
+            <li>Probability</li>
+            <li>Data analysis</li>
+          </ul>
+        </article>
+
+        <article class="course">
+          <div class="course-top">
+            <span class="course-code">ICS 311</span>
+            <h3 class="course-title">Database Management Systems</h3>
+            <span class="grade grade-a">Grade A</span>
+          </div>
+          <div class="course-meta"><span>Fall 2025</span><span>4.0 credits</span></div>
+          <p class="skills-label">Skills attained</p>
+          <ul class="skills">
+            <li>SQL</li>
+            <li>Database design</li>
+            <li>Normalization</li>
+            <li>Data modeling</li>
+          </ul>
+        </article>
+
+        <article class="course">
+          <div class="course-top">
+            <span class="course-code">ICS 370</span>
+            <h3 class="course-title">Software Design Models</h3>
+            <span class="grade grade-b">Grade B−</span>
+          </div>
+          <div class="course-meta"><span>Fall 2025</span><span>4.0 credits</span></div>
+          <p class="skills-label">Skills attained</p>
+          <ul class="skills">
+            <li>Software design patterns</li>
+            <li>UML modeling</li>
+            <li>System design</li>
+          </ul>
+        </article>
+
+        <article class="course">
+          <div class="course-top">
+            <span class="course-code">CYBR 332</span>
+            <h3 class="course-title">Cybersecurity Principles &amp; Applications</h3>
+            <span class="grade grade-b">Grade B</span>
+          </div>
+          <div class="course-meta"><span>Spring 2026</span><span>4.0 credits</span></div>
+          <p class="skills-label">Skills attained</p>
+          <ul class="skills">
+            <li>Security principles</li>
+            <li>Risk assessment</li>
+            <li>Threats and defenses</li>
+          </ul>
+        </article>
+
+        <article class="course">
+          <div class="course-top">
+            <span class="course-code">ICS 325</span>
+            <h3 class="course-title">Internet Application Development</h3>
+            <span class="grade grade-a">Grade A</span>
+          </div>
+          <div class="course-meta"><span>Spring 2026</span><span>4.0 credits</span></div>
+          <p class="skills-label">Skills attained</p>
+          <ul class="skills">
+            <li>Web application development</li>
+            <li>Client-server applications</li>
+            <li>APIs</li>
+          </ul>
+        </article>
+
+        <article class="course">
+          <div class="course-top">
+            <span class="course-code">CYBR 362</span>
+            <h3 class="course-title">Network Protocol / Analysis</h3>
+            <span class="grade grade-a">Grade A</span>
+          </div>
+          <div class="course-meta"><span>Summer 2026</span><span>4.0 credits</span></div>
+          <p class="skills-label">Skills attained</p>
+          <ul class="skills">
+            <li>TCP/IP and network protocols</li>
+            <li>Packet analysis</li>
+            <li>Network troubleshooting</li>
+          </ul>
+        </article>
+
+        <article class="course">
+          <div class="course-top">
+            <span class="course-code">ICS 232</span>
+            <h3 class="course-title">Computer Organization / Architecture</h3>
+            <span class="grade grade-a">Grade A</span>
+          </div>
+          <div class="course-meta"><span>Summer 2026</span><span>4.0 credits</span></div>
+          <p class="skills-label">Skills attained</p>
+          <ul class="skills">
+            <li>CPU architecture</li>
+            <li>Memory hierarchy</li>
+            <li>Binary and low-level computing fundamentals</li>
+          </ul>
+        </article>
+      </section>
+
+      <!-- ============ IN PROGRESS ============ -->
+      <section class="group" data-group="inprogress" aria-labelledby="h-inprogress">
+        <div class="group-head">
+          <h2 id="h-inprogress">In progress</h2>
+          <span class="count">2 courses · 8 credits</span>
+          <span class="status-note">Skills in progress — not yet completed</span>
+        </div>
+
+        <article class="course pending">
+          <div class="course-top">
+            <span class="course-code">ICS 240</span>
+            <h3 class="course-title">Intro to Data Structures</h3>
+            <span class="grade grade-ip">In progress</span>
+          </div>
+          <div class="course-meta"><span>Fall 2026</span><span>4.0 credits</span><span>No grade yet</span></div>
+          <p class="skills-label">Skills in progress</p>
+          <ul class="skills">
+            <li>Data structures</li>
+            <li>Algorithms</li>
+            <li>Complexity analysis</li>
+          </ul>
+        </article>
+
+        <article class="course pending">
+          <div class="course-top">
+            <span class="course-code">ICS 432</span>
+            <h3 class="course-title">Distributed / Cloud Computing</h3>
+            <span class="grade grade-ip">In progress</span>
+          </div>
+          <div class="course-meta"><span>Fall 2026</span><span>4.0 credits</span><span>No grade yet</span></div>
+          <p class="skills-label">Skills in progress</p>
+          <ul class="skills">
+            <li>Distributed systems</li>
+            <li>Cloud computing concepts</li>
+          </ul>
+        </article>
+      </section>
+
+      <!-- ============ PLANNED ============ -->
+      <section class="group" data-group="planned" aria-labelledby="h-planned">
+        <div class="group-head">
+          <h2 id="h-planned">Planned</h2>
+          <span class="count">2 courses · 8 credits</span>
+          <span class="status-note">Upcoming — skills not yet attained</span>
+        </div>
+
+        <article class="course pending">
+          <div class="course-top">
+            <span class="course-code">ICS 352</span>
+            <h3 class="course-title">Machine Learning</h3>
+            <span class="grade grade-plan">Planned · Spring 2027</span>
+          </div>
+          <div class="course-meta"><span>Spring 2027</span><span>4.0 credits</span><span>No grade yet</span></div>
+          <p class="skills-label">Upcoming skills</p>
+          <ul class="skills">
+            <li>Machine learning concepts</li>
+            <li>Data-driven modeling</li>
+          </ul>
+        </article>
+
+        <article class="course pending">
+          <div class="course-top">
+            <span class="course-code">ICS 377</span>
+            <h3 class="course-title">Interaction Design / User Experience</h3>
+            <span class="grade grade-plan">Planned · Spring 2027</span>
+          </div>
+          <div class="course-meta"><span>Spring 2027</span><span>4.0 credits</span><span>No grade yet</span></div>
+          <p class="skills-label">Upcoming skills</p>
+          <ul class="skills">
+            <li>UX design</li>
+            <li>Interaction design</li>
+            <li>Usability</li>
+          </ul>
+        </article>
+      </section>
+
+      <!-- ============ SKILLS SUMMARY ============ -->
+      <div class="summary-box">
+        <h2>Skills attained at a glance</h2>
+        <p>Every skill from the completed courses above, in one list.</p>
+        <ul class="skills">
+          <li>Algebraic problem-solving</li>
+          <li>APIs</li>
+          <li>Algorithmic problem-solving</li>
+          <li>Binary and low-level computing fundamentals</li>
+          <li>Client-server applications</li>
+          <li>CPU architecture</li>
+          <li>CSS and JavaScript</li>
+          <li>Data analysis</li>
+          <li>Data modeling</li>
+          <li>Database design</li>
+          <li>Descriptive statistics</li>
+          <li>Functions and equations</li>
+          <li>HTML</li>
+          <li>Logic</li>
+          <li>Mathematical reasoning and proofs</li>
+          <li>Memory hierarchy</li>
+          <li>Network troubleshooting</li>
+          <li>Normalization</li>
+          <li>Packet analysis</li>
+          <li>Probability</li>
+          <li>Programming fundamentals</li>
+          <li>Quantitative reasoning</li>
+          <li>Risk assessment</li>
+          <li>Security principles</li>
+          <li>Sets and combinatorics</li>
+          <li>Software design patterns</li>
+          <li>SQL</li>
+          <li>System design</li>
+          <li>TCP/IP and network protocols</li>
+          <li>Threats and defenses</li>
+          <li>UML modeling</li>
+          <li>Web application development</li>
+          <li>Web page design and implementation</li>
+          <li>Writing and debugging code</li>
+        </ul>
+      </div>
+
+      <footer>
+        <p>Source: Metropolitan State University transcript, Computer Information Systems program. Grades and terms are shown as recorded on the transcript. Connect on LinkedIn: <a href="https://www.linkedin.com/in/jimmytaiwo" target="_blank" rel="noopener">linkedin.com/in/jimmytaiwo</a></p>
+      </footer>
+
+    </div>
+
+    <script>
+      (function () {
+        var buttons = document.querySelectorAll(".filters button");
+        var groups = document.querySelectorAll("section.group");
+        buttons.forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var f = btn.getAttribute("data-filter");
+            buttons.forEach(function (b) { b.setAttribute("aria-pressed", b === btn ? "true" : "false"); });
+            groups.forEach(function (g) {
+              g.hidden = f !== "all" && g.getAttribute("data-group") !== f;
+            });
+          });
+        });
+      })();
+    </script>
+  </body>
+</html>
