@@ -199,6 +199,15 @@
       }
       .ack-label input { width: 26px; height: 26px; flex: 0 0 auto; margin-top: 2px; }
       .skip-row { margin-top: 12px; }
+      .run-log {
+        background: var(--panel-2);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 12px 14px;
+        margin: 0;
+        max-height: 280px;
+        color: var(--text);
+      }
       .skip-row input {
         width: 120px; min-height: 48px; border-radius: 10px; padding: 8px 10px;
         background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
@@ -336,10 +345,15 @@
           Works in groups of 100 accounts (5 transactions) per Phantom approval. Each group
           is first verified live on-chain: accounts already closed, or no longer empty, are
           dropped and listed below, never signed. Every transaction is then simulated before
-          signing; any account that fails simulation is likewise skipped. You can stop after
-          any group and come back later &mdash; reload this page, load the built-in scan, and
-          start again; live verification drops the accounts you already closed, so it resumes
-          where you left off. Nothing is stored on this page.
+          signing; any account that fails simulation is likewise skipped. If Phantom&rsquo;s
+          batch signing fails, the page falls back to sending one transaction at a time
+          (simulating each again first), then to signing in Phantom and broadcasting via RPC,
+          then to smaller transactions. You can stop after any group and come back later
+          &mdash; reload this page, load the built-in scan, and start again; live verification
+          drops accounts already closed, so it resumes where you left off. If a group fails,
+          its unsent accounts move to the end of this session&rsquo;s queue, so tapping Start
+          again begins with the next group instead of retrying the same one forever, and the
+          failed group is retried later. Nothing is stored on this page.
         </p>
         <button id="startBtn" class="primary" type="button" disabled>Start reclaiming</button>
         <button id="stopBtn" class="danger hidden" type="button">Stop after this group</button>
@@ -362,6 +376,10 @@
         </div>
 
         <div id="statusBox" class="status" aria-live="polite">Connect Phantom to begin.</div>
+        <div id="runLogWrap" class="hidden">
+          <p class="small muted" style="margin:14px 0 6px;">Run log &mdash; screenshot this box if anything stops; it names the exact stage and error.</p>
+          <pre id="runLog" class="run-log" aria-live="polite"></pre>
+        </div>
       </section>
 
       <section id="fallbackPanel" class="panel fallback-panel hidden" aria-labelledby="fallbackHeading">
@@ -432,7 +450,7 @@
       <section class="panel" aria-labelledby="notesHeading">
         <h2 id="notesHeading">Good to know</h2>
         <ul class="small" style="margin:0; padding-left:20px;">
-          <li style="margin-bottom:6px;">Each approval in Phantom covers 5 transactions closing 100 accounts. Review it before signing &mdash; it should only show account closures returning SOL to your own address.</li>
+          <li style="margin-bottom:6px;">Each approval in Phantom normally covers 5 transactions closing 100 accounts. If batch signing fails in your Phantom version, the page falls back to one transaction per approval (then smaller transactions if needed) &mdash; the run log in Step 4 says which path it took. Review each approval before signing: it should only show account closures returning SOL to your own address.</li>
           <li style="margin-bottom:6px;">If you reject an approval, the run stops cleanly and everything already confirmed stays reclaimed.</li>
           <li style="margin-bottom:6px;">A sent transaction is never retried blindly. Its status is checked first; closing an already-closed account would simply fail harmlessly, but this app avoids it.</li>
           <li style="margin-bottom:6px;">The built-in scan is a snapshot from Dec 13, 2026 at 2:40 PM CST. It only decides which accounts get checked: live verification before signing is what decides which accounts actually close.</li>
@@ -636,6 +654,15 @@
 
         var runTotal = 0;
         var runProcessed = 0;
+        // Session queue for the verified path. Persists across Start taps in
+        // this page session so a failed group can be deferred to the end and
+        // the next Start resumes with the following group. Reset when the
+        // built-in scan is reloaded or the wallet changes; accounts already
+        // closed or skipped this session are always filtered out of it.
+        var sessionQueue = null;
+        var currentStage = "idle";   // verify | simulate | split | sign/send | send | confirm | ...
+        var currentDetail = "";
+        var runLogLines = [];
 
         var rpcId = 0;
 
@@ -655,11 +682,43 @@
         function shortAddr(a) {
           return a && a.length > 14 ? a.slice(0, 6) + "..." + a.slice(-6) : a;
         }
+        // Error name + code + message, never a bare message. Phantom throws
+        // plain objects like {code: -32603, message: "Unexpected error"};
+        // the code is often the only clue, so it is always shown.
         function errText(e) {
-          if (!e) return "Unknown error";
+          if (!e) return "Unknown error (no error object was returned)";
           if (typeof e === "string") return e;
-          if (e.message) return e.message;
+          var parts = [];
+          if (e.name && e.name !== "Error") parts.push(e.name);
+          if (e.code !== undefined && e.code !== null) parts.push("code " + e.code);
+          if (e.message) parts.push(e.message);
+          if (parts.length) return parts.join(": ");
           try { return JSON.stringify(e); } catch (_) { return String(e); }
+        }
+        function describeError(e, stage) {
+          return "stage \"" + (stage || currentStage) + "\"" +
+                 (currentDetail ? " (" + currentDetail + ")" : "") +
+                 " \u2014 " + errText(e);
+        }
+        function logRun(msg) {
+          var t;
+          try {
+            t = new Date().toLocaleTimeString("en-US",
+              { hour: "numeric", minute: "2-digit", second: "2-digit" });
+          } catch (_) { t = ""; }
+          runLogLines.push((t ? t + " " : "") + msg);
+          if (runLogLines.length > 40) runLogLines = runLogLines.slice(-40);
+          var wrap = $("runLogWrap"), el = $("runLog");
+          if (wrap && el) {
+            wrap.classList.remove("hidden");
+            el.textContent = runLogLines.join("\n");
+            el.scrollTop = el.scrollHeight;
+          }
+        }
+        function setStage(stage, detail) {
+          currentStage = stage;
+          currentDetail = detail || "";
+          if (detail) logRun("[" + stage + "] " + detail);
         }
         function isRejection(e) {
           return (e && e.code === 4001) || /reject|denied|cancel|refused/i.test(errText(e));
@@ -806,6 +865,7 @@
           if (changed) {
             scanned = false;
             emptyAccounts = [];
+            sessionQueue = null;
             $("statsBox").classList.add("hidden");
           }
           $("walletBox").classList.remove("hidden");
@@ -845,7 +905,8 @@
             if (isRejection(e)) {
               setStatus("Connection rejected in Phantom. Nothing happened. Tap Connect Phantom when you are ready.");
             } else {
-              setStatus("Could not connect: " + errText(e));
+              logRun("[error] " + describeError(e, "connect"));
+              setStatus("Could not connect: " + describeError(e, "connect"));
             }
             refreshButtons();
           });
@@ -872,7 +933,11 @@
             };
           });
           scanned = true;
+          sessionQueue = null;
           renderStats();
+          logRun("[scan] Built-in scan loaded: " + fmtInt(emptyAccounts.length) +
+                 " empty accounts (" + fmtInt(skippedCount) + " already skipped and " +
+                 fmtInt(sessionClosed) + " already closed this session stay excluded).");
         }
 
         // Token amount from a getMultipleAccounts value: jsonParsed when
@@ -910,6 +975,7 @@
         // dropped, never signed. Throws, naming the endpoints tried, if
         // verification RPC fails entirely; callers must sign nothing then.
         function verifyAccounts(accounts, notify) {
+          setStage("verify", "live-checking " + accounts.length + " accounts on-chain");
           var kept = [], dropped = [];
           var chain = Promise.resolve();
           for (var i = 0; i < accounts.length; i += 10) {
@@ -961,10 +1027,15 @@
             })(accounts.slice(i, i + 10), i);
           }
           return chain.then(function () {
+            logRun("[verify] " + kept.length + " of " + accounts.length +
+                   " accounts still empty" +
+                   (dropped.length ? "; " + dropped.length + " dropped (already closed / no longer empty / unverifiable)" : "") + ".");
             return { kept: kept, dropped: dropped };
           }).catch(function (e) {
-            throw new Error("Live verification failed: " + errText(e) +
-                            " Nothing in this group was signed.");
+            var err = new Error("Live verification failed: " + errText(e) +
+                                " Nothing in this group was signed.");
+            err.stage = "verify";
+            throw err;
           });
         }
 
@@ -995,7 +1066,8 @@
           try {
             loadSnapshot();
           } catch (e) {
-            setStatus(errText(e));
+            logRun("[error] " + describeError(e, "scan"));
+            setStatus(describeError(e, "scan"));
             return;
           }
           refreshButtons();
@@ -1049,6 +1121,12 @@
           return btoa(binary);
         }
 
+        function txSize(tx) {
+          try {
+            return tx.serialize({ requireAllSignatures: false, verifySignatures: false }).length;
+          } catch (_) { return -1; }
+        }
+
         // Resolves {ok:true, logs} or {ok:false, error, logs}. Throws only on RPC failure.
         function simulateTx(tx, notify) {
           return rpcCall("simulateTransaction", [
@@ -1071,9 +1149,12 @@
           var box = $("simulateResult");
           box.classList.remove("hidden");
           box.textContent = "Simulating the first batch (no signing)...";
-          var batch = emptyAccounts.slice(0, ACCOUNTS_PER_TX);
+          var batch = emptyAccounts.filter(function (a) {
+            return !closedByPubkey[a.pubkey] && !skippedByPubkey[a.pubkey];
+          }).slice(0, ACCOUNTS_PER_TX);
           var rent = 0, droppedCount = 0;
           var simNotify = function (msg) { box.textContent = msg; };
+          setStage("verify", "first-batch test: live-checking " + batch.length + " accounts");
           box.textContent = "Verifying the first " + batch.length +
                             " accounts live on-chain (no signing)...";
           verifyAccounts(batch, simNotify).then(function (verified) {
@@ -1088,11 +1169,13 @@
             }
             return getBlockhash(simNotify);
           }).then(function (blockhash) {
+            setStage("simulate", "first-batch test: simulating " + batch.length + " closures");
             box.textContent = "Simulating the first batch (no signing)...";
             return simulateTx(buildCloseTx(batch, blockhash), simNotify);
           }).then(function (sim) {
             simulating = false;
             refreshButtons();
+            logRun("[simulate] First-batch simulation " + (sim.ok ? "succeeded" : "failed: " + sim.error) + ".");
             if (sim.ok) {
               box.innerHTML = "";
               var strong = document.createElement("strong");
@@ -1135,7 +1218,8 @@
               markRpcFailed("getMultipleAccounts / simulation: " + errText(e));
             }
             refreshButtons();
-            box.textContent = "Simulation could not run: " + errText(e) +
+            logRun("[error] " + describeError(e));
+            box.textContent = "Simulation could not run: " + describeError(e) +
               (rpcState === "failed"
                 ? " This page cannot reach Solana RPC from this browser (see the " +
                   "connection box at the top). Nothing was signed. The Step 4 fallback " +
@@ -1156,6 +1240,11 @@
           $("closedCount").textContent = fmtInt(sessionClosed);
           $("reclaimedSol").textContent = fmtSol(sessionReclaimedLamports, 4) + " SOL";
           $("skippedCount").textContent = fmtInt(skippedCount);
+          if (scanned) {
+            $("remainingCount").textContent = fmtInt(emptyAccounts.filter(function (a) {
+              return !closedByPubkey[a.pubkey] && !skippedByPubkey[a.pubkey];
+            }).length);
+          }
         }
 
         function addSkipped(acct, error) {
@@ -1224,9 +1313,11 @@
         // so the run stops instead of ever resending blindly.
         function pollAndCount(sent) {
           var sigs = sent.map(function (s) { return s.signature; });
+          setStage("confirm", "waiting for " + sigs.length + " sent transaction(s) to confirm");
           var deadline = Date.now() + 90000;
           function check() {
-            return rpcCall("getSignatureStatuses", [sigs, { searchTransactionHistory: true }])
+            return rpcCall("getSignatureStatuses", [sigs, { searchTransactionHistory: true }],
+                           { notify: function (m) { logRun("[confirm] " + m); } })
               .then(function (result) {
                 var values = (result && result.value) || [];
                 var allDone = values.length === sigs.length && values.every(function (v) {
@@ -1236,6 +1327,13 @@
                 if (allDone) return values;
                 if (Date.now() > deadline) return values; // handled as timeout below
                 return sleep(2500).then(check);
+              }).catch(function (e) {
+                // A status-check RPC failure is not a transaction failure:
+                // keep polling until the deadline instead of stopping the
+                // run with sent transactions uncounted.
+                if (Date.now() > deadline) return [];
+                logRun("[confirm] Status check failed (" + errText(e) + "); retrying...");
+                return sleep(3000).then(check);
               });
           }
           return check().then(function (values) {
@@ -1249,10 +1347,13 @@
                 entry.accounts.forEach(function (a) { closedByPubkey[a.pubkey] = true; });
                 sessionReclaimedLamports += rent;
                 runProcessed += entry.accounts.length;
+                logRun("[confirm] " + shortAddr(entry.signature) + " confirmed: " +
+                       entry.accounts.length + " accounts closed, " + fmtSol(rent, 6) + " SOL returned.");
                 setSigStatus(entry.signature,
                   entry.accounts.length + " accounts closed, " + fmtSol(rent, 6) + " SOL returned",
                   "ok");
               } else if (v && v.err) {
+                logRun("[confirm] " + shortAddr(entry.signature) + " failed on-chain: " + JSON.stringify(v.err));
                 setSigStatus(entry.signature, "failed on-chain: " + JSON.stringify(v.err), "bad");
                 entry.accounts.forEach(function (acct) {
                   runProcessed++;
@@ -1274,94 +1375,277 @@
           });
         }
 
-        // Send up to 5 transaction groupings in one Phantom approval.
-        // groupings: array of account arrays (one per transaction).
+        // Send up to 5 transaction groupings (one Phantom approval normally).
+        // groupings: array of account arrays (one per transaction), already
+        // verified live and simulated by simulateGroup.
+        //
+        // Signing fallbacks, in order, because Phantom builds differ and the
+        // Jun... Dec 13, 2026 field failure was a bare Phantom "Unexpected
+        // error" at exactly this step with no approval popup:
+        //   1. signAndSendAllTransactions (batch), if the provider exposes it.
+        //   2. signAndSendTransaction, one transaction at a time, each
+        //      re-simulated immediately before signing with a fresh blockhash.
+        //   3. signTransaction in Phantom + broadcast via RPC sendTransaction.
+        //   4. Smaller transactions (20 -> 5 -> 1 account), same checks.
+        // A user rejection at any point stops everything. Before anything is
+        // resent after an ambiguous sign/send error, the accounts are
+        // re-verified live after a short wait: accounts that did close are
+        // counted and never resent, accounts no longer empty are skipped,
+        // and only accounts still verified empty are sent again.
         function sendApproval(groupings) {
-          var remaining = groupings.slice();
-          var attempt = 0;
+          var sent = [];            // {signature, accounts}
+          var sentByPubkey = {};
 
-          function tryOnce() {
-            return getBlockhash().then(function (blockhash) {
-              var txs = remaining.map(function (accounts) { return buildCloseTx(accounts, blockhash); });
-              var sent = []; // {signature, accounts}
-
-              function sendOneByOne(index) {
-                if (index >= txs.length) return Promise.resolve();
-                return provider.signAndSendTransaction(txs[index]).then(function (res) {
-                  var sig = typeof res === "string" ? res : res && res.signature;
-                  if (!sig) throw new Error("Phantom returned no signature.");
-                  sent.push({ signature: sig, accounts: remaining[index] });
-                  addSignature(sig, remaining[index].length);
-                  return sendOneByOne(index + 1);
-                });
-              }
-
-              var sendPromise;
-              if (typeof provider.signAndSendAllTransactions === "function") {
-                sendPromise = provider.signAndSendAllTransactions(txs).then(function (results) {
-                  (results || []).forEach(function (res, i) {
-                    var sig = typeof res === "string" ? res : res && res.signature;
-                    if (sig && remaining[i]) {
-                      sent.push({ signature: sig, accounts: remaining[i] });
-                      addSignature(sig, remaining[i].length);
-                    }
-                  });
-                  if (sent.length !== txs.length) {
-                    throw new Error("Phantom returned " + sent.length + " of " + txs.length + " signatures.");
-                  }
-                }).catch(function (e) {
-                  // Older Phantom versions may not support batch signing; fall back
-                  // to one-by-one only when nothing was sent.
-                  if (sent.length === 0 && isUnsupported(e) &&
-                      typeof provider.signAndSendTransaction === "function") {
-                    setStatus("Batch signing is not available in this Phantom version. " +
-                              "Sending transactions one by one instead — approve each in Phantom.");
-                    return sendOneByOne(0);
-                  }
-                  throw e;
-                });
-              } else if (typeof provider.signAndSendTransaction === "function") {
-                sendPromise = sendOneByOne(0);
-              } else {
-                sendPromise = Promise.reject(new Error(
-                  "This Phantom version does not expose a signing method this page can use."));
-              }
-
-              return sendPromise.then(function () {
-                return pollAndCount(sent);
-              }).catch(function (e) {
-                if (e && e.kind === "timeout") throw e;
-                // Count anything that did get sent before the error, first.
-                var sentAccounts = {};
-                sent.forEach(function (s) {
-                  s.accounts.forEach(function (a) { sentAccounts[a.pubkey] = true; });
-                });
-                var unsent = remaining.filter(function (accounts) {
-                  return !accounts.every(function (a) { return sentAccounts[a.pubkey]; });
-                });
-                var finish = function () {
-                  if (isRejection(e)) {
-                    throw specialError("rejected",
-                      "Approval rejected in Phantom, so the run stopped. Everything already " +
-                      "confirmed stays reclaimed. Start reclaiming again whenever you are ready.");
-                  }
-                  if (isBlockhashError(e) && attempt === 0 && unsent.length > 0) {
-                    attempt++;
-                    remaining = unsent;
-                    setStatus("The blockhash expired before signing finished. Rebuilding this " +
-                              "group with a fresh blockhash — please approve again in Phantom.");
-                    return tryOnce();
-                  }
-                  throw e;
-                };
-                if (sent.length > 0) {
-                  return pollAndCount(sent).then(finish);
+          function record(sig, accounts, method) {
+            if (!sig) throw new Error("Phantom returned no signature (" + method + ").");
+            sent.push({ signature: sig, accounts: accounts });
+            accounts.forEach(function (a) { sentByPubkey[a.pubkey] = true; });
+            addSignature(sig, accounts.length);
+            logRun("[send] " + method + " sent " + shortAddr(sig) + " closing " +
+                   accounts.length + " accounts.");
+          }
+          function sigOf(res) { return typeof res === "string" ? res : res && res.signature; }
+          function flat(list) {
+            var out = [];
+            list.forEach(function (g) { out = out.concat(g); });
+            return out;
+          }
+          function regroup(accounts) {
+            var out = [];
+            for (var i = 0; i < accounts.length; i += ACCOUNTS_PER_TX) {
+              out.push(accounts.slice(i, i + ACCOUNTS_PER_TX));
+            }
+            return out;
+          }
+          // Count accounts a previous ambiguous attempt actually closed;
+          // skip accounts no longer empty; return accounts still verified
+          // empty and safe to send.
+          function resolveAmbiguous(accounts, context) {
+            var pending = accounts.filter(function (a) {
+              return !sentByPubkey[a.pubkey] && !closedByPubkey[a.pubkey] &&
+                     !skippedByPubkey[a.pubkey];
+            });
+            if (!pending.length) return Promise.resolve([]);
+            setStage("verify", context + ": waiting 4s, then re-verifying " +
+                     pending.length + " accounts before any resend");
+            setStatus("That signing attempt reported an error, so nothing will be " +
+                      "resent blindly. Waiting a few seconds and re-verifying the " +
+                      "accounts live first...");
+            return sleep(4000).then(function () {
+              return verifyAccounts(pending, setStatus);
+            }).then(function (verified) {
+              verified.dropped.forEach(function (d) {
+                if (/^Already closed/.test(d.reason)) {
+                  closedByPubkey[d.acct.pubkey] = true;
+                  sessionClosed++;
+                  sessionReclaimedLamports += d.acct.lamports;
+                  runProcessed++;
+                  logRun("[verify] " + shortAddr(d.acct.pubkey) +
+                         " was already closed by the earlier attempt; counted, not resent.");
+                } else {
+                  runProcessed++;
+                  addSkipped(d.acct, d.reason);
                 }
-                return finish();
+              });
+              updateProgress();
+              return verified.kept;
+            });
+          }
+          // Fresh blockhash + simulation for one grouping. Resolves an array
+          // of {tx, accounts}: one entry normally, single-account entries if
+          // the batch simulation fails, empty if every account fails.
+          function prepareTx(accounts, label) {
+            setStage("simulate", label + ": fresh blockhash + simulation for " +
+                     accounts.length + " account(s)");
+            return getBlockhash().then(function (blockhash) {
+              var tx = buildCloseTx(accounts, blockhash);
+              logRun("[simulate] " + label + ": transaction of " + accounts.length +
+                     " CloseAccount instruction(s), " + txSize(tx) + " bytes serialized " +
+                     "(limit 1232), fee payer " + shortAddr(ownerAddress) + ".");
+              return simulateTx(tx).then(function (sim) {
+                if (sim.ok) return [{ tx: tx, accounts: accounts }];
+                logRun("[simulate] " + label + " simulation failed: " + sim.error);
+                if (accounts.length === 1) {
+                  runProcessed++;
+                  addSkipped(accounts[0], sim.error);
+                  return [];
+                }
+                setStage("split", label + ": splitting into single accounts to isolate the failure");
+                var out = [], chain = Promise.resolve();
+                accounts.forEach(function (acct) {
+                  chain = chain.then(function () {
+                    return prepareTx([acct], label + " single " + shortAddr(acct.pubkey))
+                      .then(function (prepared) { out = out.concat(prepared); });
+                  });
+                });
+                return chain.then(function () { return out; });
               });
             });
           }
-          return tryOnce();
+          function splitAndSend(accounts, label) {
+            var size = accounts.length > 5 ? 5 : 1;
+            var chunks = [];
+            for (var i = 0; i < accounts.length; i += size) {
+              chunks.push(accounts.slice(i, i + size));
+            }
+            setStage("split", label + ": retrying as " + chunks.length +
+                     " smaller transaction(s) of up to " + size + " account(s)");
+            setStatus("Retrying in smaller transactions (" + size +
+                      " account(s) each). Approve each in Phantom, or reject to stop.");
+            var chain = Promise.resolve();
+            chunks.forEach(function (chunk, idx) {
+              chain = chain.then(function () {
+                return sendAccounts(chunk, 0, label + " part " + (idx + 1) + "/" + chunks.length);
+              });
+            });
+            return chain;
+          }
+          // attempt 0: signAndSendTransaction. attempt 1: signTransaction +
+          // RPC broadcast. After both fail (or are unavailable), split.
+          function sendPrepared(prepared, attempt, label) {
+            var accounts = prepared.accounts;
+            if (attempt === 0 && typeof provider.signAndSendTransaction !== "function") {
+              logRun("[sign/send] signAndSendTransaction is not exposed by this Phantom; trying signTransaction + RPC broadcast.");
+              return sendAccounts(accounts, 1, label);
+            }
+            if (attempt === 1 && typeof provider.signTransaction !== "function") {
+              logRun("[sign/send] signTransaction is not exposed by this Phantom.");
+              if (accounts.length > 1) return splitAndSend(accounts, label);
+              var noMethod = new Error("This Phantom version exposes neither " +
+                "signAndSendTransaction nor signTransaction, so this page cannot sign.");
+              noMethod.stage = "sign/send";
+              throw noMethod;
+            }
+            var method = attempt === 0 ? "signAndSendTransaction"
+                                       : "signTransaction + RPC sendTransaction";
+            setStage("sign/send", label + " via " + method + " (" + accounts.length +
+                     " account(s), " + txSize(prepared.tx) + " bytes) \u2014 approve in Phantom");
+            setStatus("Approve in Phantom: " + label + " closing " + accounts.length +
+                      " empty account(s), rent returning to " + shortAddr(ownerAddress) + ".");
+            var attemptPromise;
+            if (attempt === 0) {
+              attemptPromise = provider.signAndSendTransaction(prepared.tx)
+                .then(function (res) { record(sigOf(res), accounts, method); });
+            } else {
+              attemptPromise = provider.signTransaction(prepared.tx).then(function (signed) {
+                setStage("send", label + ": broadcasting the Phantom-signed transaction via RPC");
+                return rpcCall("sendTransaction", [txToBase64(signed), {
+                  encoding: "base64", skipPreflight: false,
+                  preflightCommitment: "confirmed", maxRetries: 3
+                }], { notify: function (m) { logRun("[send] " + m); } });
+              }).then(function (sig) { record(sig, accounts, method); });
+            }
+            return attemptPromise.catch(function (e) {
+              if (isRejection(e)) throw e;
+              logRun("[error] " + describeError(e, "sign/send") + " via " + method + ".");
+              return resolveAmbiguous(accounts, label + " after " + method + " error")
+                .then(function (kept) {
+                  if (!kept.length) {
+                    logRun("[sign/send] " + label + ": nothing left to send after re-verification.");
+                    return null;
+                  }
+                  if (attempt < 1) {
+                    setStatus("Phantom's " + method + " failed (" + errText(e) +
+                              "). Falling back to signing in Phantom and broadcasting " +
+                              "via RPC \u2014 approve again in Phantom.");
+                    return sendAccounts(kept, 1, label);
+                  }
+                  if (kept.length > 1) return splitAndSend(kept, label);
+                  e.stage = e.stage || "sign/send";
+                  throw e;
+                });
+            });
+          }
+          function sendAccounts(accounts, attempt, label) {
+            var pending = accounts.filter(function (a) {
+              return !sentByPubkey[a.pubkey] && !closedByPubkey[a.pubkey] &&
+                     !skippedByPubkey[a.pubkey];
+            });
+            if (!pending.length) return Promise.resolve();
+            return prepareTx(pending, label).then(function (preparedList) {
+              var chain = Promise.resolve();
+              preparedList.forEach(function (prepared, idx) {
+                chain = chain.then(function () {
+                  return sendPrepared(prepared, attempt,
+                    preparedList.length > 1 ? label + " tx " + (idx + 1) + "/" + preparedList.length : label);
+                });
+              });
+              return chain;
+            });
+          }
+          function sendOneByOne(list, label) {
+            var chain = Promise.resolve();
+            list.forEach(function (grouping, idx) {
+              chain = chain.then(function () {
+                return sendAccounts(grouping, 0,
+                  label + " transaction " + (idx + 1) + " of " + list.length);
+              });
+            });
+            return chain;
+          }
+
+          var startPromise;
+          if (typeof provider.signAndSendAllTransactions === "function") {
+            setStage("sign/send", "batch approval via signAndSendAllTransactions (" +
+                     groupings.length + " transaction(s), " + flat(groupings).length +
+                     " account(s)) \u2014 approve in Phantom");
+            startPromise = getBlockhash().then(function (blockhash) {
+              var txs = groupings.map(function (accounts) {
+                return buildCloseTx(accounts, blockhash);
+              });
+              logRun("[sign/send] Batch transaction sizes: " +
+                     txs.map(txSize).join(", ") + " bytes (limit 1232); fee payer and " +
+                     "recent blockhash set on every transaction.");
+              return provider.signAndSendAllTransactions(txs);
+            }).then(function (results) {
+              (results || []).forEach(function (res, i) {
+                if (groupings[i] && sigOf(res)) {
+                  record(sigOf(res), groupings[i], "signAndSendAllTransactions");
+                }
+              });
+              if (sent.length !== groupings.length) {
+                throw new Error("Phantom returned " + sent.length + " of " +
+                                groupings.length + " signatures.");
+              }
+            }).catch(function (e) {
+              if (isRejection(e) || sent.length > 0) throw e;
+              // Any batch failure with nothing sent falls back to one-by-one,
+              // not just "not supported": Phantom mobile has been seen to
+              // throw a bare "Unexpected error" here with no popup at all.
+              logRun("[error] " + describeError(e, "sign/send") +
+                     " via signAndSendAllTransactions. Falling back to one " +
+                     "transaction at a time.");
+              setStatus("Batch signing failed in Phantom (" + errText(e) +
+                        "). Falling back to one transaction at a time \u2014 each is " +
+                        "re-verified and simulated again first. Approve each in Phantom.");
+              return resolveAmbiguous(flat(groupings), "batch signing fallback")
+                .then(function (kept) {
+                  return sendOneByOne(regroup(kept), "Fallback one-by-one");
+                });
+            });
+          } else {
+            logRun("[sign/send] signAndSendAllTransactions is not exposed by this Phantom; sending one transaction at a time.");
+            startPromise = sendOneByOne(groupings, "One-by-one");
+          }
+
+          return startPromise.then(function () {
+            if (sent.length) return pollAndCount(sent);
+            logRun("[confirm] Nothing was sent in this approval (all accounts were skipped or already closed).");
+            return null;
+          }).catch(function (e) {
+            if ((e && (e.kind === "timeout" || e.kind === "rejected")) || !sent.length) {
+              if (isRejection(e) && !(e && e.kind)) {
+                throw specialError("rejected",
+                  "Approval rejected in Phantom at " + describeError(e, "sign/send") +
+                  ", so the run stopped. Everything already confirmed stays reclaimed. " +
+                  "Start reclaiming again whenever you are ready \u2014 this group stays " +
+                  "at the front of the queue.");
+              }
+              throw e;
+            }
+            // Count anything that did get sent before the error, then surface it.
+            return pollAndCount(sent).then(function () { throw e; });
+          });
         }
 
         // Simulate a 100-account group, splitting failures down to single accounts.
@@ -1370,6 +1654,7 @@
         // simulated again before sending, so one bad account in a batch does not
         // turn the rest into dozens of extra Phantom approvals.
         function simulateGroup(group) {
+          setStage("simulate", "simulating " + group.length + " verified accounts in batches of " + ACCOUNTS_PER_TX);
           var groupings = [];
           var looseSingles = [];
           var blockhash = null;
@@ -1393,11 +1678,16 @@
             for (var i = 0; i < group.length; i += ACCOUNTS_PER_TX) {
               (function (batch) {
                 chain = chain.then(function () {
+                  setStage("simulate", "batch of " + batch.length + " accounts");
                   return sim(batch, false).then(function (simResult) {
                     if (simResult.ok) {
+                      logRun("[simulate] Batch of " + batch.length + " passed simulation.");
                       groupings.push(batch);
                       return sleep(150);
                     }
+                    logRun("[simulate] Batch of " + batch.length + " failed simulation: " +
+                           simResult.error + " Splitting into singles.");
+                    setStage("split", "simulating " + batch.length + " single accounts to isolate failures");
                     // Split into single-account transactions and simulate each.
                     var inner = Promise.resolve();
                     batch.forEach(function (acct) {
@@ -1406,6 +1696,8 @@
                           if (single.ok) {
                             looseSingles.push(acct);
                           } else {
+                            logRun("[split] Skipping " + shortAddr(acct.pubkey) +
+                                   ": " + single.error);
                             runProcessed++;
                             addSkipped(acct, single.error);
                           }
@@ -1419,6 +1711,9 @@
               })(group.slice(i, i + ACCOUNTS_PER_TX));
             }
             return chain.then(function () {
+              logRun("[split] " + looseSingles.length + " single account(s) passed; " +
+                     "re-batching them into full transactions and simulating again.");
+              setStage("simulate", "re-batched singles");
               // Re-batch the passing singles into full transactions, simulating
               // each re-batched transaction. If one unexpectedly fails, fall back
               // to its already-verified single-account transactions.
@@ -1432,8 +1727,11 @@
                     }
                     return sim(chunk, false).then(function (result) {
                       if (result.ok) {
+                        logRun("[simulate] Re-batched transaction of " + chunk.length + " passed simulation.");
                         groupings.push(chunk);
                       } else {
+                        logRun("[simulate] Re-batched transaction of " + chunk.length +
+                               " failed (" + result.error + "); sending its already-verified singles instead.");
                         chunk.forEach(function (acct) { groupings.push([acct]); });
                       }
                       return sleep(150);
@@ -1441,7 +1739,11 @@
                   });
                 })(looseSingles.slice(j, j + ACCOUNTS_PER_TX));
               }
-              return rebatch.then(function () { return groupings; });
+              return rebatch.then(function () {
+                logRun("[simulate] Group ready: " + groupings.length + " transaction(s) closing " +
+                       groupings.reduce(function (n, g) { return n + g.length; }, 0) + " accounts.");
+                return groupings;
+              });
             });
           });
         }
@@ -1452,12 +1754,30 @@
               ownerAddress !== SNAPSHOT.wallet) return;
           running = true;
           stopRequested = false;
-          runTotal = emptyAccounts.length;
+          // Resume from the session queue when there is one: accounts closed
+          // or skipped earlier this session stay out, a group deferred after
+          // a failure sits at the end, and this Start begins with the next
+          // unprocessed group instead of re-verifying the same first group.
+          if (sessionQueue) {
+            sessionQueue = sessionQueue.filter(function (a) {
+              return !closedByPubkey[a.pubkey] && !skippedByPubkey[a.pubkey];
+            });
+          } else {
+            sessionQueue = emptyAccounts.filter(function (a) {
+              return !closedByPubkey[a.pubkey] && !skippedByPubkey[a.pubkey];
+            });
+          }
+          var queue = sessionQueue;
+          runTotal = queue.length;
           runProcessed = 0;
-          var queue = emptyAccounts.slice();
           var outcome = null;
+          var currentGroup = null;
+          var deferredNote = "";
           refreshButtons();
           updateProgress();
+          logRun("[run] Start reclaiming: " + fmtInt(queue.length) +
+                 " accounts in this session's queue (" + fmtInt(sessionClosed) +
+                 " closed, " + fmtInt(skippedCount) + " skipped so far this session).");
           setStatus("Starting. Rent destination: " + ownerAddress +
                     " (your connected wallet). Approve each group in Phantom.");
 
@@ -1466,8 +1786,9 @@
               outcome = "Stopped after the last group, as requested. " +
                         fmtInt(sessionClosed) + " accounts closed and " +
                         fmtSol(sessionReclaimedLamports, 4) + " SOL reclaimed this session. " +
-                        "Come back any time: load the built-in scan and start again — " +
-                        "live verification drops accounts already closed.";
+                        fmtInt(queue.length) + " accounts remain in the queue; tap Start " +
+                        "reclaiming to resume with the next group.";
+              logRun("[run] " + outcome);
               return Promise.resolve();
             }
             if (queue.length === 0) {
@@ -1476,16 +1797,20 @@
                         (skippedCount > 0
                           ? ", with " + fmtInt(skippedCount) + " account(s) skipped (see below)."
                           : ".");
+              logRun("[run] " + outcome);
               return Promise.resolve();
             }
             var group = queue.splice(0, ACCOUNTS_PER_GROUP);
+            currentGroup = group;
             var groupsLeft = Math.ceil(queue.length / ACCOUNTS_PER_GROUP);
+            setStage("verify", "group of " + group.length + " accounts (" +
+                     groupsLeft + " more group(s) after this one)");
             setStatus("Verifying the next " + group.length + " accounts live on-chain " +
                       "before simulating or signing..." +
                       (groupsLeft > 0 ? " (" + groupsLeft + " more group(s) after this one.)" : " (Last group.)"));
             return verifyAccounts(group, setStatus).then(function (verified) {
               verified.dropped.forEach(function (d) {
-                runProcessed++;
+                if (!skippedByPubkey[d.acct.pubkey]) runProcessed++;
                 addSkipped(d.acct, d.reason);
               });
               updateProgress();
@@ -1507,7 +1832,9 @@
               for (var i = 0; i < groupings.length; i += TXS_PER_APPROVAL) {
                 (function (slice) {
                   chain = chain.then(function () {
-                    var accountsInApproval = slice.reduce(function (s, g) { return s + g.length; }, 0);
+                    var accountsInApproval = slice.reduce(function (n, g) { return n + g.length; }, 0);
+                    setStage("sign/send", "approval of " + slice.length +
+                             " transaction(s) closing " + accountsInApproval + " accounts");
                     setStatus("Approve in Phantom: " + slice.length + " transaction(s) closing " +
                               accountsInApproval + " empty accounts, rent returning to " +
                               shortAddr(ownerAddress) + ".");
@@ -1517,28 +1844,63 @@
               }
               return chain;
             }).then(function () {
+              currentGroup = null;
               updateProgress();
+              logRun("[run] Group finished. Session: " + fmtInt(sessionClosed) +
+                     " closed, " + fmtSol(sessionReclaimedLamports, 4) + " SOL reclaimed, " +
+                     fmtInt(skippedCount) + " skipped, " + fmtInt(queue.length) +
+                     " accounts left in the queue.");
               return nextGroup();
             });
           }
 
           nextGroup().catch(function (e) {
-            outcome = errText(e);
+            var stage = (e && e.stage) || currentStage;
+            outcome = describeError(e, stage);
+            logRun("[error] Run stopped at " + outcome);
             if (/All RPC endpoints failed/.test(outcome)) {
               markRpcFailed(outcome);
               outcome += " This page cannot reach Solana RPC from this browser " +
                          "(see the connection box at the top). The Step 4 fallback " +
                          "mode below is available if you accept its snapshot-only warning.";
             }
+            // Keep progress and make the next Start move forward: unsent
+            // accounts from the failed group go to the END of the session
+            // queue (retried after the other groups, never lost), except
+            // after a user rejection or a confirmation timeout, where the
+            // group stays at the front so it is re-verified first.
+            var unsent = currentGroup ? currentGroup.filter(function (a) {
+              return !closedByPubkey[a.pubkey] && !skippedByPubkey[a.pubkey];
+            }) : [];
+            currentGroup = null;
+            if (unsent.length && e && (e.kind === "rejected" || e.kind === "timeout")) {
+              queue.unshift.apply(queue, unsent);
+              deferredNote = " The " + unsent.length + " unsent account(s) from this " +
+                             "group stay at the front of the queue and will be " +
+                             "re-verified first on the next Start.";
+            } else if (unsent.length) {
+              queue.push.apply(queue, unsent);
+              deferredNote = " The " + unsent.length + " unsent account(s) from the " +
+                             "failed group were moved to the end of this session's " +
+                             "queue, so tapping Start reclaiming again begins with " +
+                             "the next group; the failed group is retried later, " +
+                             "not lost. Accounts already skipped stay skipped.";
+            }
+            if (deferredNote) logRun("[run]" + deferredNote);
             if (!e || (e.kind !== "rejected" && e.kind !== "timeout")) {
               outcome = "Run stopped: " + outcome +
-                        " Progress so far is kept — " + fmtInt(sessionClosed) +
+                        " Progress so far is kept \u2014 " + fmtInt(sessionClosed) +
                         " accounts closed, " + fmtSol(sessionReclaimedLamports, 4) +
                         " SOL reclaimed this session.";
+            } else {
+              outcome = (e && e.kind === "timeout"
+                ? "Run stopped at stage \"confirm\" \u2014 " : "") + errText(e);
             }
           }).then(function () {
             running = false;
             stopRequested = false;
+            currentStage = "idle";
+            currentDetail = "";
             // Remaining = snapshot accounts neither confirmed closed nor
             // skipped this session. No RPC needed; the next run re-verifies
             // each group live before signing anyway.
@@ -1548,9 +1910,9 @@
             renderStats();
             refreshButtons();
             updateProgress();
-            var lamports = emptyAccounts.reduce(function (s, a) { return s + a.lamports; }, 0);
+            var lamports = emptyAccounts.reduce(function (n, a) { return n + a.lamports; }, 0);
             $("remainingCount").textContent = fmtInt(emptyAccounts.length);
-            setStatus((outcome || "Run finished.") + "\n" +
+            setStatus((outcome || "Run finished.") + deferredNote + "\n" +
                       fmtInt(emptyAccounts.length) + " empty accounts remain from the " +
                       "built-in scan" +
                       (emptyAccounts.length > 0
@@ -1632,6 +1994,8 @@
           }
           function sendOneByOne(index) {
             if (index >= txs.length) return Promise.resolve();
+            setStage("sign/send", "fallback transaction " + (index + 1) + " of " +
+                     txs.length + " via signAndSendTransaction \u2014 approve in Phantom");
             return provider.signAndSendTransaction(txs[index]).then(function (res) {
               record(res, groupings[index]);
               return sendOneByOne(index + 1);
@@ -1639,6 +2003,8 @@
           }
           var sendPromise;
           if (!isFirst && typeof provider.signAndSendAllTransactions === "function") {
+            setStage("sign/send", "fallback batch via signAndSendAllTransactions (" +
+                     txs.length + " transaction(s)) \u2014 approve in Phantom");
             sendPromise = provider.signAndSendAllTransactions(txs).then(function (results) {
               (results || []).forEach(function (res, i) {
                 if (groupings[i]) record(res, groupings[i]);
@@ -1648,10 +2014,12 @@
                                 txs.length + " signatures.");
               }
             }).catch(function (e) {
-              if (sent.length === 0 && isUnsupported(e) &&
+              if (sent.length === 0 && !isRejection(e) &&
                   typeof provider.signAndSendTransaction === "function") {
-                setFallbackStatus("Batch signing is not available in this Phantom " +
-                                  "version. Sending one by one — approve each in Phantom.");
+                logRun("[error] " + describeError(e, "sign/send") +
+                       " via fallback signAndSendAllTransactions. Falling back to one by one.");
+                setFallbackStatus("Batch signing failed in Phantom (" + errText(e) +
+                                  "). Sending one by one instead \u2014 approve each in Phantom.");
                 return sendOneByOne(0);
               }
               throw e;
@@ -1659,8 +2027,10 @@
           } else if (typeof provider.signAndSendTransaction === "function") {
             sendPromise = sendOneByOne(0);
           } else {
-            sendPromise = Promise.reject(new Error(
-              "This Phantom version does not expose signAndSendTransaction."));
+            var noMethod = new Error(
+              "This Phantom version does not expose signAndSendTransaction.");
+            noMethod.stage = "sign/send";
+            sendPromise = Promise.reject(noMethod);
           }
           return sendPromise.then(function () {
             var accounts = [];
@@ -1682,28 +2052,31 @@
               var accounts = [];
               sent.forEach(function (entry) { accounts = accounts.concat(entry.accounts); });
               fallbackPending = { accounts: accounts, sigs: sent, first: isFirst };
+              logRun("[error] " + describeError(e, "sign/send") + " (fallback, after sending " + sent.length + ").");
               showFallbackGate(
                 "Phantom sent " + sent.length + " of " + txs.length +
-                " transaction(s), then reported: " + errText(e) +
+                " transaction(s), then reported: " + describeError(e, "sign/send") +
                 " Check Phantom's activity for the sent transaction(s) before " +
                 "deciding. If unsure, stop — sent accounts are not resent here.",
                 "confirm");
               return;
             }
             var msg;
+            logRun("[error] Fallback stopped at " + describeError(e, (e && e.stage) || "sign/send") + ".");
             if (isRejection(e)) {
-              msg = "Approval rejected in Phantom, so fallback stopped. Nothing in " +
-                    "this group was sent. Everything already confirmed stays reclaimed.";
+              msg = "Approval rejected in Phantom (" + describeError(e, "sign/send") +
+                    "), so fallback stopped. Nothing in this group was sent. " +
+                    "Everything already confirmed stays reclaimed.";
             } else if (isBlockhashError(e) || /recentBlockhash|blockhash required/i.test(errText(e))) {
               msg = "Fallback cannot work here: Phantom would not supply a recent " +
-                    "blockhash (" + errText(e) + "), and this page cannot fetch one " +
-                    "while Solana RPC is unreachable from this browser. Nothing in " +
-                    "this group was signed or sent. The verified path needs the " +
-                    "connection box at the top to say OK.";
+                    "blockhash (" + describeError(e, "sign/send") + "), and this page " +
+                    "cannot fetch one while Solana RPC is unreachable from this " +
+                    "browser. Nothing in this group was signed or sent. The verified " +
+                    "path needs the connection box at the top to say OK.";
             } else {
-              msg = "Fallback stopped: " + errText(e) +
+              msg = "Fallback stopped: " + describeError(e, (e && e.stage) || "sign/send") +
                     " Nothing in this group was sent. Screenshot the connection box " +
-                    "at the top and this message if you report it.";
+                    "at the top, this message, and the run log in Step 4 if you report it.";
             }
             finishFallback(msg + " " + fmtInt(sessionClosed) +
                            " accounts closed and " +
@@ -1908,7 +2281,7 @@
               refreshButtons();
             }).catch(function (e) {
               if (timer) clearTimeout(timer);
-              var reason = (e && e.name ? e.name + ": " : "") + errText(e);
+              var reason = errText(e);
               if (e && e.name === "AbortError") reason = "timed out after 15s";
               failures.push("getLatestBlockhash via " + rpcHost(url) +
                             " → FAILED: " + reason);
